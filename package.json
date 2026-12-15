@@ -1,0 +1,26 @@
+{
+  "name": "sportbook-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SportBook — микросервисная система управления бронированием спортивных залов и площадок",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "start:auth": "tsx services/auth-service/index.ts",
+    "start:facility": "tsx services/facility-service/index.ts",
+    "start:booking": "tsx services/booking-service/index.ts",
+    "start:gateway": "tsx services/api-gateway/index.ts",
+    "start:local": "tsx scripts/start-local.ts",
+    "test:integration": "tsx tests/integration.test.ts"
+  },
+  "dependencies": {
+    "graphql": "^16.9.0",
+    "ioredis": "^5.4.1",
+    "mongodb": "^6.10.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

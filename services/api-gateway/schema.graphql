@@ -1,0 +1,203 @@
+enum Role {
+  client
+  trainer
+  manager
+  admin
+}
+
+enum FacilityStatus {
+  active
+  maintenance
+  archived
+}
+
+enum BookingStatus {
+  pending
+  confirmed
+  completed
+  cancelled
+}
+
+enum ReviewStatus {
+  pending
+  approved
+  rejected
+}
+
+type User {
+  id: ID!
+  email: String!
+  fullName: String!
+  phone: String!
+  role: Role!
+  createdAt: String!
+}
+
+type AuthPayload {
+  accessToken: String!
+  user: User!
+}
+
+type SportType {
+  id: ID!
+  slug: String!
+  name: String!
+  description: String!
+}
+
+type Facility {
+  id: ID!
+  slug: String!
+  name: String!
+  sportType: String!
+  surface: String!
+  address: String!
+  description: String!
+  capacity: Int!
+  hourlyRate: Int!
+  openHour: Int!
+  closeHour: Int!
+  amenities: [String!]!
+  status: FacilityStatus!
+  managerId: ID!
+  managerName: String!
+  currentRevision: Int!
+  averageRating: Float!
+  totalBookings: Int!
+  confirmedHours: Int!
+  createdAt: String!
+  updatedAt: String!
+}
+
+type ScheduleRevision {
+  id: ID!
+  facilityId: ID!
+  version: Int!
+  hourlyRate: Int!
+  openHour: Int!
+  closeHour: Int!
+  status: FacilityStatus!
+  editorId: ID!
+  editorName: String!
+  changeNote: String!
+  createdAt: String!
+}
+
+type TimeSlot {
+  hour: Int!
+  label: String!
+  available: Boolean!
+  bookingId: ID
+  status: BookingStatus
+}
+
+type Booking {
+  id: ID!
+  facilityId: ID!
+  facilityName: String!
+  userId: ID!
+  userName: String!
+  userRole: Role!
+  date: String!
+  startHour: Int!
+  endHour: Int!
+  participants: Int!
+  equipmentNote: String!
+  totalPrice: Int!
+  status: BookingStatus!
+  createdAt: String!
+  updatedAt: String!
+}
+
+type Review {
+  id: ID!
+  facilityId: ID!
+  userId: ID!
+  userName: String!
+  rating: Int!
+  comment: String!
+  status: ReviewStatus!
+  createdAt: String!
+  moderatedAt: String
+}
+
+type CacheStats {
+  backend: String!
+  hits: Int!
+  misses: Int!
+  invalidations: Int!
+}
+
+type PlatformStats {
+  totalFacilities: Int!
+  activeFacilities: Int!
+  totalBookings: Int!
+  pendingBookings: Int!
+  confirmedBookings: Int!
+  completedBookings: Int!
+  totalRevenue: Int!
+  pendingReviews: Int!
+  cache: CacheStats!
+}
+
+type Query {
+  me: User
+  sportTypes: [SportType!]!
+  facilities(
+    sportType: String
+    surface: String
+    search: String
+    status: FacilityStatus
+    maxRate: Int
+  ): [Facility!]!
+  facility(idOrSlug: String!): Facility!
+  facilityRevisions(facilityId: ID!): [ScheduleRevision!]!
+  availability(facilityId: ID!, date: String!): [TimeSlot!]!
+  bookings(facilityId: ID, date: String, status: BookingStatus, mineOnly: Boolean): [Booking!]!
+  reviews(facilityId: ID, status: ReviewStatus): [Review!]!
+  platformStats: PlatformStats!
+}
+
+type Mutation {
+  register(
+    email: String!
+    password: String!
+    fullName: String!
+    phone: String
+    role: Role
+  ): AuthPayload!
+  login(email: String!, password: String!): AuthPayload!
+  createFacility(
+    name: String!
+    sportType: String!
+    surface: String!
+    address: String!
+    description: String!
+    capacity: Int!
+    hourlyRate: Int!
+    openHour: Int
+    closeHour: Int
+    amenities: [String!]
+  ): Facility!
+  updateFacility(
+    id: ID!
+    name: String
+    hourlyRate: Int
+    openHour: Int
+    closeHour: Int
+    status: FacilityStatus
+    description: String
+    changeNote: String
+  ): Facility!
+  createBooking(
+    facilityId: ID!
+    date: String!
+    startHour: Int!
+    endHour: Int!
+    participants: Int
+    equipmentNote: String
+  ): Booking!
+  transitionBookingStatus(id: ID!, status: BookingStatus!): Booking!
+  addReview(facilityId: ID!, rating: Int!, comment: String!): Review!
+  moderateReview(id: ID!, status: ReviewStatus!): Review!
+}

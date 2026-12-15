@@ -1,0 +1,13 @@
+FROM node:22-alpine
+
+WORKDIR /app
+COPY package.json package-lock.json* tsconfig.json ./
+RUN npm ci --omit=dev || npm install --omit=dev
+RUN npm install -D tsx typescript @types/node
+COPY shared ./shared
+COPY services ./services
+
+ARG SERVICE_ENTRY=services/api-gateway/index.ts
+ENV SERVICE_ENTRY=${SERVICE_ENTRY}
+
+CMD ["sh", "-c", "npx tsx ${SERVICE_ENTRY}"]

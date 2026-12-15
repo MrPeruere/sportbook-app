@@ -1,0 +1,134 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo-auth
+  namespace: sportbook
+spec:
+  serviceName: mongo-auth
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongo-auth
+  template:
+    metadata:
+      labels:
+        app: mongo-auth
+    spec:
+      containers:
+        - name: mongo
+          image: mongo:7
+          ports:
+            - containerPort: 27017
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo-auth
+  namespace: sportbook
+spec:
+  selector:
+    app: mongo-auth
+  ports:
+    - port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo-facilities
+  namespace: sportbook
+spec:
+  serviceName: mongo-facilities
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongo-facilities
+  template:
+    metadata:
+      labels:
+        app: mongo-facilities
+    spec:
+      containers:
+        - name: mongo
+          image: mongo:7
+          ports:
+            - containerPort: 27017
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo-facilities
+  namespace: sportbook
+spec:
+  selector:
+    app: mongo-facilities
+  ports:
+    - port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo-bookings
+  namespace: sportbook
+spec:
+  serviceName: mongo-bookings
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongo-bookings
+  template:
+    metadata:
+      labels:
+        app: mongo-bookings
+    spec:
+      containers:
+        - name: mongo
+          image: mongo:7
+          ports:
+            - containerPort: 27017
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo-bookings
+  namespace: sportbook
+spec:
+  selector:
+    app: mongo-bookings
+  ports:
+    - port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: sportbook
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: sportbook
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+      targetPort: 6379
