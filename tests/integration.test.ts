@@ -268,10 +268,103 @@ async function runTests(): Promise<void> {
       results.push({ id: 'TC-08', name: 'Отзывы, модерация и агрегированные метрики комплекса', status: 'PASSED' });
     }
 
+    // TC-09: Одновременный параллельный прогон двух пересекающихся броней (14:00-16:00 и 15:00-17:00)
+    {
+      const raceDate = '2026-12-12';
+      const [resA, resB] = await Promise.all([
+        gql<{ createBooking: { id: string; startHour: number; endHour: number; status: string } }>(
+          `mutation($fid: ID!, $d: String!) {
+            createBooking(facilityId: $fid, date: $d, startHour: 14, endHour: 16, participants: 2) {
+              id startHour endHour status
+            }
+          }`,
+          { fid: createdFacilityId, d: raceDate },
+          clientToken
+        ),
+        gql<{ createBooking: { id: string; startHour: number; endHour: number; status: string } }>(
+          `mutation($fid: ID!, $d: String!) {
+            createBooking(facilityId: $fid, date: $d, startHour: 15, endHour: 17, participants: 2) {
+              id startHour endHour status
+            }
+          }`,
+          { fid: createdFacilityId, d: raceDate },
+          clientToken
+        ),
+      ]);
+
+      const successes = [resA, resB].filter((r) => !r.errors && r.data?.createBooking?.id);
+      const conflicts = [resA, resB].filter(
+        (r) => r.errors && r.errors.length > 0 && r.errors[0].message.includes('Конфликт расписания')
+      );
+
+      assert.strictEqual(successes.length, 1, `Ровно 1 параллельный запрос должен победить, получено ${successes.length}`);
+      assert.strictEqual(conflicts.length, 1, `Ровно 1 параллельный запрос должен получить 409 Conflict, получено ${conflicts.length}`);
+
+      const dayBookings = await gql<{ bookings: Array<{ id: string }> }>(
+        `query($fid: ID!, $d: String!) { bookings(facilityId: $fid, date: $d) { id } }`,
+        { fid: createdFacilityId, d: raceDate },
+        clientToken
+      );
+      assert.strictEqual(dayBookings.data!.bookings.length, 1, 'В БД должна сохраниться ровно одна бронь на спорную дату');
+
+      results.push({
+        id: 'TC-09',
+        name: 'Параллельная гонка 14:00-16:00 и 15:00-17:00 (1 создан / 1 отказ 409)',
+        status: 'PASSED',
+      });
+    }
+
+    // TC-10: Замер целевого p95 каталога (без кэша и из кэша Cache-Aside, NFR-01)
+    let p95DbMs = 0;
+    let p95CacheMs = 0;
+    {
+      const percentile95 = (samples: number[]): number => {
+        const sorted = [...samples].sort((a, b) => a - b);
+        const idx = Math.max(0, Math.ceil(0.95 * sorted.length) - 1);
+        return Number(sorted[idx].toFixed(2));
+      };
+
+      // Сбрасываем/обновляем токен-бакет лимитера (burst=45, 30 req/s) перед серией замеров p95
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+
+      const dbLatencies: number[] = [];
+      for (let i = 0; i < 20; i += 1) {
+        const maxRate = 5000 + i;
+        const t0 = performance.now();
+        const r = await gql(`query($r: Int!) { facilities(status: active, maxRate: $r) { id name hourlyRate } }`, { r: maxRate });
+        dbLatencies.push(performance.now() - t0);
+        assert(!r.errors, `Ошибка холодного запроса каталога: ${JSON.stringify(r.errors)}`);
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+
+      // Прогрев кэша и серия из 20 запросов с Cache-Aside hit
+      await gql(`query { facilities(status: active) { id name hourlyRate } }`);
+      const cacheLatencies: number[] = [];
+      for (let i = 0; i < 20; i += 1) {
+        const t0 = performance.now();
+        const r = await gql(`query { facilities(status: active) { id name hourlyRate } }`);
+        cacheLatencies.push(performance.now() - t0);
+        assert(!r.errors, `Ошибка кэшированного запроса каталога: ${JSON.stringify(r.errors)}`);
+      }
+
+      p95DbMs = percentile95(dbLatencies);
+      p95CacheMs = percentile95(cacheLatencies);
+      assert(p95DbMs <= 320, `p95 без кэша (${p95DbMs} мс) превысил порог NFR-01 (320 мс)`);
+      assert(p95CacheMs <= 110, `p95 из кэша (${p95CacheMs} мс) превысил порог NFR-01 (110 мс)`);
+
+      results.push({
+        id: 'TC-10',
+        name: `Замер p95 каталога NFR-01: кэш=${p95CacheMs} мс (<=110), БД=${p95DbMs} мс (<=320)`,
+        status: 'PASSED',
+      });
+    }
+
     console.log('\n=== РЕЗУЛЬТАТЫ ИНТЕГРАЦИОННОГО ТЕСТИРОВАНИЯ SPORTBOOK ===');
     for (const r of results) {
       console.log(`[${r.status}] ${r.id}: ${r.name}`);
     }
+    console.log(`Метрики NFR-01: p95(cache)=${p95CacheMs} мс | p95(db)=${p95DbMs} мс`);
     console.log(`Итого: ${results.length}/${results.length} (100% PASSED)\n`);
   } finally {
     await cluster.closeAll();

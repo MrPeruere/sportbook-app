@@ -92,6 +92,15 @@ export interface BookingDoc {
   updatedAt: string;
 }
 
+export interface BookingSlotDoc {
+  _id: string; // `${facilityId}:${date}:${hour}`
+  facilityId: string;
+  date: string;
+  hour: number;
+  bookingId: string;
+  createdAt: string;
+}
+
 export interface ReviewDoc {
   _id: string;
   facilityId: string;

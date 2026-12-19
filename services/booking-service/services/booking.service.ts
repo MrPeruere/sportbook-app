@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { DuplicateKeyError } from '../../../shared/document-store';
 import { HttpError } from '../../../shared/http-utils';
 import { BookingDoc, BookingStatus, FacilityMetricsDoc, JwtClaims, ReviewDoc } from '../../../shared/types';
 import { BookingModel } from '../models/booking.model';
@@ -119,24 +120,44 @@ export class BookingService {
     const durationHours = endHour - startHour;
     const totalPrice = durationHours * input.hourlyRate;
     const now = new Date().toISOString();
+    const bookingId = `bkg-${crypto.randomUUID().slice(0, 8)}`;
 
-    const doc = await this.model.createBooking({
-      _id: `bkg-${crypto.randomUUID().slice(0, 8)}`,
-      facilityId: input.facilityId,
-      facilityName: input.facilityName,
-      userId: actor.sub,
-      userName: actor.fullName,
-      userRole: actor.role,
-      date: input.date,
-      startHour,
-      endHour,
-      participants,
-      equipmentNote: (input.equipmentNote || '').trim() || 'Стандартная комплектация',
-      totalPrice,
-      status: 'pending',
-      createdAt: now,
-      updatedAt: now,
-    });
+    // Атомарный захват почасовых слот-блокировок {facilityId, date, hour} (защита от гонки параллельных запросов)
+    try {
+      await this.model.acquireSlotLocks(input.facilityId, input.date, startHour, endHour, bookingId);
+    } catch (err) {
+      if (err instanceof DuplicateKeyError) {
+        throw new HttpError(
+          409,
+          `Конфликт расписания: слоты ${String(startHour).padStart(2, '0')}:00–${String(endHour).padStart(2, '0')}:00 уже заняты параллельным запросом`
+        );
+      }
+      throw err;
+    }
+
+    let doc: BookingDoc;
+    try {
+      doc = await this.model.createBooking({
+        _id: bookingId,
+        facilityId: input.facilityId,
+        facilityName: input.facilityName,
+        userId: actor.sub,
+        userName: actor.fullName,
+        userRole: actor.role,
+        date: input.date,
+        startHour,
+        endHour,
+        participants,
+        equipmentNote: (input.equipmentNote || '').trim() || 'Стандартная комплектация',
+        totalPrice,
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      });
+    } catch (err) {
+      await this.model.releaseSlotLocks(bookingId);
+      throw err;
+    }
 
     await this.recalculateFacilityMetrics(doc.facilityId);
     return doc;
@@ -170,6 +191,10 @@ export class BookingService {
     });
     if (!updated) {
       throw new HttpError(500, 'Не удалось обновить статус бронирования');
+    }
+
+    if (targetStatus === 'cancelled') {
+      await this.model.releaseSlotLocks(id);
     }
 
     await this.recalculateFacilityMetrics(updated.facilityId);

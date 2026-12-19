@@ -1,8 +1,11 @@
 import { DocumentStore } from '../../../shared/document-store';
-import { BookingDoc, FacilityMetricsDoc, ReviewDoc } from '../../../shared/types';
+import { BookingDoc, BookingSlotDoc, FacilityMetricsDoc, ReviewDoc } from '../../../shared/types';
 
 export class BookingModel {
   private readonly bookingsStore = new DocumentStore<BookingDoc>('sportbook_bookings', 'bookings');
+  private readonly slotLocksStore = new DocumentStore<BookingSlotDoc>('sportbook_bookings', 'booking_slots', {
+    uniqueIndexes: [['facilityId', 'date', 'hour']],
+  });
   private readonly reviewsStore = new DocumentStore<ReviewDoc>('sportbook_bookings', 'reviews');
   private readonly metricsStore = new DocumentStore<FacilityMetricsDoc>('sportbook_bookings', 'facility_metrics');
 
@@ -97,6 +100,9 @@ export class BookingModel {
       ];
       for (const b of bookings) {
         await this.bookingsStore.insert(b);
+        if (b.status !== 'cancelled') {
+          await this.acquireSlotLocks(b.facilityId, b.date, b.startHour, b.endHour, b._id);
+        }
       }
     }
 
@@ -166,6 +172,38 @@ export class BookingModel {
 
   async createBooking(doc: BookingDoc): Promise<BookingDoc> {
     return this.bookingsStore.insert(doc);
+  }
+
+  async acquireSlotLocks(
+    facilityId: string,
+    date: string,
+    startHour: number,
+    endHour: number,
+    bookingId: string
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    const locks: BookingSlotDoc[] = [];
+    for (let hour = startHour; hour < endHour; hour += 1) {
+      locks.push({
+        _id: `${facilityId}:${date}:${hour}`,
+        facilityId,
+        date,
+        hour,
+        bookingId,
+        createdAt: now,
+      });
+    }
+    try {
+      await this.slotLocksStore.insertManyAtomic(locks);
+    } catch (err) {
+      // Удаляем только слоты, принадлежащие текущей отклонённой заявке
+      await this.releaseSlotLocks(bookingId);
+      throw err;
+    }
+  }
+
+  async releaseSlotLocks(bookingId: string): Promise<number> {
+    return this.slotLocksStore.deleteWhere('bookingId', bookingId);
   }
 
   async updateBooking(id: string, patch: Partial<BookingDoc>): Promise<BookingDoc | null> {
